@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from ..contact import ContactSearchResult, ThresholdContactModel, find_contacts
@@ -91,6 +91,20 @@ def build_conductivity_network(
     Transverse self-image loops have zero voltage drop and are omitted.
     """
 
+    return _build_network(
+        particles, domain, conductance_model, axis, electrode_model, neighbor_backend, {}
+    )
+
+
+def _build_network(
+    particles: Sequence[Particle],
+    domain: Domain,
+    conductance_model: JunctionModel | None,
+    axis: int | str,
+    electrode_model: JunctionModel | None,
+    neighbor_backend: str,
+    searches: dict[tuple[bool, ...], ContactSearchResult],
+) -> ConductivityNetwork:
     if not isinstance(domain, Domain):
         raise ConfigurationError("domain must be a Domain")
     items = tuple(particles)
@@ -103,12 +117,16 @@ def build_conductivity_network(
     index = normalize_axis(axis)
     periodic = tuple(enabled and i != index for i, enabled in enumerate(domain.periodic))
     opened = domain.with_periodic(periodic)
-    search = find_contacts(
-        items,
-        opened,
-        ThresholdContactModel(model.cutoff, model.numerical_policy),
-        method=neighbor_backend,
-    )
+    # This cache is local to one realization, model and backend. Open axes
+    # can share contacts only when the remaining periodic axes coincide.
+    if periodic not in searches:
+        searches[periodic] = find_contacts(
+            items,
+            opened,
+            ThresholdContactModel(model.cutoff, model.numerical_policy),
+            method=neighbor_backend,
+        )
+    search = searches[periodic]
     nodes, representatives = _node_mapping(items)
     source, sink = len(representatives), len(representatives) + 1
     edges: list[ResistorEdge] = []
@@ -171,6 +189,12 @@ def analyze_conductivity(
         electrode_model=electrode_model,
         neighbor_backend=neighbor_backend,
     )
+    return _measure(geometry, applied_voltage)
+
+
+def _measure(geometry: ConductivityNetwork, applied_voltage: float) -> ConductivityResult:
+    domain = geometry.domain
+    axis = geometry.axis
     solution = solve_resistor_network(geometry.network, applied_voltage=applied_voltage)
     index = normalize_axis(axis)
     length = domain.size[index]
@@ -188,6 +212,28 @@ def analyze_conductivity(
     return ConductivityResult(geometry.axis, sigma, length, area, geometry, solution)
 
 
+def _measure_axes(
+    particles: Sequence[Particle],
+    domain: Domain,
+    conductance_model: JunctionModel | None,
+    axes: Sequence[str],
+    electrode_model: JunctionModel | None,
+    neighbor_backend: str,
+    applied_voltage: float,
+) -> Iterator[ConductivityResult]:
+    items = tuple(particles)
+    searches: dict[tuple[bool, ...], ContactSearchResult] = {}
+    for axis in axes:
+        geometry = _build_network(
+            items, domain, conductance_model, axis, electrode_model, neighbor_backend, searches
+        )
+        yield _measure(geometry, applied_voltage)
+        # Opening a periodic axis produces a unique mask. Monte Carlo callers
+        # need only the scalar result and can release that graph immediately.
+        if domain.periodic[normalize_axis(axis)]:
+            searches.pop(geometry.domain.periodic)
+
+
 def analyze_directional_conductivity(
     particles: Sequence[Particle],
     domain: Domain,
@@ -199,18 +245,16 @@ def analyze_directional_conductivity(
 ) -> DirectionalConductivityResult:
     """Measure x/y/z on the same realization, opening each axis in turn."""
 
-    items = tuple(particles)
     results = tuple(
-        analyze_conductivity(
-            items,
+        _measure_axes(
+            particles,
             domain,
             conductance_model,
-            axis=axis,
-            electrode_model=electrode_model,
-            neighbor_backend=neighbor_backend,
-            applied_voltage=applied_voltage,
+            "xyz",
+            electrode_model,
+            neighbor_backend,
+            applied_voltage,
         )
-        for axis in "xyz"
     )
     return DirectionalConductivityResult(
         results[0].effective_conductivity,

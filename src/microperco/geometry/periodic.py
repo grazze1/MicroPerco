@@ -264,6 +264,10 @@ def _face_gap(
             )
     initial_center = rectangle_center + domain.lattice_vector(nearest)
     upper_bound = _rectangle_distance(evaluated, initial_center, half_extents, policy)
+    if not any(transverse_periodic):
+        if not math.isfinite(upper_bound):
+            raise GeometryError("particle-to-domain-face distance is not representable")
+        return max(0.0, upper_bound)
     delta = rectangle_center - np.asarray(evaluated.center)
     sizes = np.asarray(domain.size)
     extent_sum = np.asarray(particle.aabb_extent) + half_extents
@@ -290,8 +294,12 @@ def _face_gap(
             f"periodic face-image count {image_count} exceeds the safety limit "
             f"of {MAX_LATTICE_IMAGES}"
         )
-    best = math.inf
+    # The nearest tile was already evaluated for the enumeration bound.
+    best = upper_bound
+    nearest_shift = tuple(nearest)
     for shift in product(*ranges):
+        if shift == nearest_shift:
+            continue
         shifted_center = rectangle_center + domain.lattice_vector(shift)
         best = min(best, _rectangle_distance(evaluated, shifted_center, half_extents, policy))
         if best == 0.0:

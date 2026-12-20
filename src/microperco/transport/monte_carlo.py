@@ -13,7 +13,7 @@ from ..exceptions import ConfigurationError, SimulationError
 from ..generation import PopulationSpec, generate_particles
 from ..seeding import SeedProvenance
 from ..simulation._engine import SeedLike, normalize_seed, validate_positive_integer
-from .conductivity import JunctionModel, _validate_model, analyze_conductivity
+from .conductivity import JunctionModel, _measure_axes, _validate_model
 from .models import ConstantConductanceModel, finite_real
 
 
@@ -76,17 +76,10 @@ def estimate_conductivity(
     samples: dict[str, list[float]] = {axis: [] for axis in selected}
     for child in root.spawn(count):
         particles = generate_particles(domain, items, np.random.default_rng(child))
-        for axis in selected:
-            result = analyze_conductivity(
-                particles,
-                domain,
-                model,
-                axis=axis,
-                electrode_model=electrodes,
-                neighbor_backend=neighbor_backend,
-                applied_voltage=voltage,
-            )
-            samples[axis].append(result.effective_conductivity)
+        for result in _measure_axes(
+            particles, domain, model, selected, electrodes, neighbor_backend, voltage
+        ):
+            samples[result.axis].append(result.effective_conductivity)
     estimates: list[ConductivityEstimate] = []
     for axis, values in samples.items():
         scale = max(values)
