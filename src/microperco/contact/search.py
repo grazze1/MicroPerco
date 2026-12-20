@@ -198,7 +198,9 @@ def cell_list_contacts(
     )
     origin = window_low
 
-    records: list[tuple[int, LatticeShift, np.ndarray, np.ndarray]] = []
+    # Compute the tolerance halo once per image instead of allocating tiny arrays
+    # and reducing them twice per pair in every shared bucket.
+    records: list[tuple[int, LatticeShift, list[float], list[float]]] = []
     buckets: dict[tuple[int, int, int], list[int]] = defaultdict(list)
     for index, (base_shift, low, high) in enumerate(
         zip(base_shifts, base_lows, base_highs, strict=True)
@@ -224,7 +226,9 @@ def cell_list_contacts(
             ):
                 continue
             record_index = len(records)
-            records.append((index, absolute_shift, expanded_low, expanded_high))
+            records.append(
+                (index, absolute_shift, expanded_low.tolist(), (expanded_high + tolerance).tolist())
+            )
             first_key = np.floor((expanded_low - origin) / cell_width).astype(np.int64)
             last_key = np.floor((expanded_high - origin) / cell_width).astype(np.int64)
             for x, y, z in product(
@@ -241,8 +245,13 @@ def cell_list_contacts(
             right_index, right_shift, right_low, right_high = records[right_record]
             if left_index == right_index or _same_parent(items[left_index], items[right_index]):
                 continue
-            if np.any(left_low > right_high + tolerance) or np.any(
-                right_low > left_high + tolerance
+            if (
+                left_low[0] > right_high[0]
+                or right_low[0] > left_high[0]
+                or left_low[1] > right_high[1]
+                or right_low[1] > left_high[1]
+                or left_low[2] > right_high[2]
+                or right_low[2] > left_high[2]
             ):
                 continue
             relative: LatticeShift = (

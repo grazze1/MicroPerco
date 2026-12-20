@@ -13,6 +13,7 @@ from .conductivity import (
 from .models import ConductanceModel, ConstantConductanceModel, TunnelingConductanceModel
 from .monte_carlo import ConductivityEstimate, ConductivityMonteCarloResult, estimate_conductivity
 from .network import NetworkSolution, ResistorEdge, ResistorNetwork, solve_resistor_network
+from .outages import EdgeOutage, iter_edge_outages
 
 __all__ = [
     "ConductanceModel",
@@ -22,6 +23,7 @@ __all__ = [
     "ConductivityResult",
     "ConstantConductanceModel",
     "DirectionalConductivityResult",
+    "EdgeOutage",
     "Junction",
     "NetworkSolution",
     "ResistorEdge",
@@ -31,5 +33,6 @@ __all__ = [
     "analyze_directional_conductivity",
     "build_conductivity_network",
     "estimate_conductivity",
+    "iter_edge_outages",
     "solve_resistor_network",
 ]

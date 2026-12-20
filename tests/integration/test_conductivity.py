@@ -224,3 +224,41 @@ def test_cli_requires_transport_section_and_finite_electrode_mode() -> None:
     for option in ("mode: periodic_wrap", "wrapped_parent: true"):
         with pytest.raises(ConfigurationError, match="face_to_face"):
             loads_config(CONFIG + f"percolation:\n  {option}\n", operation="conductivity")
+
+
+@pytest.mark.parametrize("periodic", list(product([False, True], repeat=3)))
+@pytest.mark.parametrize("backend", ["bruteforce", "cell_list"])
+def test_directional_search_reuse_matches_independent_solves(
+    periodic: tuple[bool, bool, bool], backend: str
+) -> None:
+    domain = Domain(10, periodic)
+    model = TunnelingConductanceModel(cutoff=0.3)
+    result = analyze_directional_conductivity(
+        chain(), domain, model, neighbor_backend=backend, applied_voltage=2.5
+    )
+    assert result.results == tuple(
+        analyze_conductivity(
+            chain(), domain, model, axis=axis, neighbor_backend=backend, applied_voltage=2.5
+        )
+        for axis in "xyz"
+    )
+    assert len({id(r.geometry.contact_search) for r in result.results}) == len(
+        {r.geometry.domain.periodic for r in result.results}
+    )
+
+
+def test_monte_carlo_reuses_search_only_within_one_trial(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from microperco.transport import conductivity
+
+    search = Mock(wraps=conductivity.find_contacts)
+    monkeypatch.setattr(conductivity, "find_contacts", search)
+    estimate_conductivity(
+        Domain(4, (False, True, False)),
+        (PopulationSpec(SphereSpec(0.5), 8),),
+        axes=("z", "y", "x"),
+        trials=5,
+        seed=42,
+    )
+    assert search.call_count == 10

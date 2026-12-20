@@ -369,3 +369,16 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development gates and numerical-evi
 ## License
 
 Copyright 2026 MicroPerco contributors. Licensed under the [Apache License 2.0](LICENSE). Dependency and asset provenance is documented in [`docs/legal/third_party.md`](docs/legal/third_party.md).
+
+### Single-junction failure analysis
+
+Run `python examples/junction_outages.py` to compare a single conductive path with
+two parallel paths. Each row gives the path count, original edge index, junction
+kind, remaining connectivity and fractional conductance loss. A single break
+disconnects the series chain and halves conductance for two identical paths.
+
+`microperco.transport.iter_edge_outages(network, edge_indices=None)` streams
+independent open circuits, including electrode contacts. Pass selected edge indices
+to limit cost to one baseline solve plus one solve per selected edge. Loss is
+`None` for an initially disconnected network. This is a fixed-geometry sensitivity
+test. It does not model crack propagation or predict failure probabilities.
